@@ -16,11 +16,14 @@ Republic = "27243419-9dde-4721-b67c-fd63626fea7f"
 Rewrap = "e37f04ce-ca06-4a96-b09f-ea39bec02b08"
 
 [weakdeps]
+LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
+Reactant = "3c362404-f566-11ee-1572-e11a4b42c853"
 cuBLASLt = "448fee3d-7d89-4b6e-8554-2e2b5f03afa7"
 cuDNN = "02a925ec-e4fe-4b08-9a7e-0d78e3d38ccd"
 cuTile = "0dea8319-8c4a-4662-a73d-20234d115b9a"
 
 [extensions]
+ReactantExt = ["LinearAlgebra", "Reactant"]
 cuBLASLtExt = "cuBLASLt"
 cuDNNExt = "cuDNN"
 cuTileExt = "cuTile"
@@ -29,7 +32,9 @@ cuTileExt = "cuTile"
 Adapt = "4.6.0"
 BitPacking = "0.2.5, 0.3"
 Einops = "0.2.1"
+LinearAlgebra = "1"
 Pol = "0.2"
+Reactant = "0.2.308"
 Microfloats = "0.2.5"
 Republic = "2.2"
 Rewrap = "0.1.9"

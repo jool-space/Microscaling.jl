@@ -1,0 +1,11 @@
+# The Reactant extension tests: their own project, since Reactant and cuTile can't be
+# installed together (they need disjoint GPUCompiler versions).
+[deps]
+LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
+Microscaling = "1a9757c6-0d28-4499-b7bb-62d38933090b"
+Random = "9a3f8284-a2c9-5f02-9a11-845980a1fd5c"
+Reactant = "3c362404-f566-11ee-1572-e11a4b42c853"
+Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
+
+[sources]
+Microscaling = {path = "../.."}

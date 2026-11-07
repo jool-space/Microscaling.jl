@@ -24,9 +24,30 @@ function block_scaled_gemm_reference(x_data, x_scale, y_data, y_scale, block_siz
     return transpose(dqX) * dqY
 end
 
+# The Reactant extension tests are opt-in, and run in a separate process from their own
+# project, since Reactant and cuTile can't be installed together:
+#
+#     MICROSCALING_TEST_REACTANT=true julia --project=test test/runtests.jl
+const TEST_REACTANT = get(ENV, "MICROSCALING_TEST_REACTANT", "false") == "true"
+
+function run_reactant_tests()
+    project = joinpath(@__DIR__, "reactant")
+    # only that project, not the environment stack of this test run
+    julia(args...) = addenv(
+        `$(Base.julia_cmd()) --startup-file=no --project=$project $(collect(args))`,
+        "JULIA_LOAD_PATH" => "@:@stdlib",
+    )
+    run_julia(args...) = success(pipeline(julia(args...); stdout, stderr))
+    return run_julia("-e", "using Pkg; Pkg.instantiate()") &&
+           run_julia(joinpath(project, "runtests.jl"))
+end
+
 @testset "Microscaling.jl" begin
     include("blockscaling.jl")
     include("swizzle.jl")
+    TEST_REACTANT && @testset "Reactant" begin
+        @test run_reactant_tests()
+    end
 
     if CUDACore.functional()
         # the cuTile gemms lean on Blackwell (narrow-type loads, tcgen05
