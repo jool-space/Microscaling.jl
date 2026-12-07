@@ -1,7 +1,6 @@
 using Adapt
 using Einops
 using Einops: ArrowPattern
-using Pol: release!
 
 # ## Pattern plumbing
 #
@@ -218,7 +217,7 @@ end
 Write dense `x` into `dest`'s swizzled storage in place: one `permutedims!`
 between free reshapes (the storage-side factor order *is* the permutation)
 when unpadded — allocation-free, safe under CUDA graph capture — or via a
-transient zero-filled staging buffer, `Pol.release!`d after, when padded.
+transient zero-filled staging buffer when padded.
 """
 function swizzle!(s::SwizzledArray{T,N}, x::AbstractArray) where {T,N}
     size(x) == size(s) || throw(DimensionMismatch(
@@ -233,7 +232,6 @@ function swizzle!(s::SwizzledArray{T,N}, x::AbstractArray) where {T,N}
         fill!(xp, zero(T))   # host-side conversion; Microfloat convert can't GPU-compile
         copyto!(view(xp, axes(x)...), x)
         swizzle_permute!(s, xp)
-        release!(xp)
     end
     return s
 end
