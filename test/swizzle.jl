@@ -34,21 +34,21 @@
 
     @testset "generic patterns" begin
         x = rand(Float32, 6, 4)
-        S = swizzle(x, (:a, (:b, :c)) --> (:b, :a, :c); b = 2)
+        S = swizzle(x, einops"a (b c) -> b a c"; b = 2)
 
         @test size(S) == (6, 4)
         @test size(parent(S)) == (2, 6, 2)
         @test S == x
         @test copy(S) == x
-        @test SwizzledArray(parent(S), (:a, (:b, :c)) --> (:b, :a, :c)) == x
+        @test SwizzledArray(parent(S), einops"a (b c) -> b a c") == x
 
-        # sides may be passed separately, no --> required
+        # sides may be passed separately, as tuples
         @test typeof(swizzle(x, (:a, (:b, :c)), (:b, :a, :c); b = 2)) === typeof(S)
         @test SwizzledArray(parent(S), (:a, (:b, :c)), (:b, :a, :c)) == x
 
         # grouped storage side, with a batch ellipsis
         y = rand(Float32, 6, 4, 3)
-        T = swizzle(y, ((:a, :b), :c, ..) --> (:c, (:b, :a), ..); a = 2)
+        T = swizzle(y, einops"(a b) c ... -> c (b a) ..."; a = 2)
         @test size(T) == (6, 4, 3)
         @test size(parent(T)) == (4, 6, 3)
         @test T == y
@@ -60,20 +60,20 @@
         # f8_4x128 grouping/permutation with the declared 4/4/32 tile sizes
         # is the same concrete type and dispatches as F8_4x128Array
         x = Float8_E8M0FNU.(2.0f0 .^ rand(-3:3, 8, 256))
-        S = swizzle(x, ((:a, :b), (:c, :d, :e), ..) --> (:a, :d, :c, :b, :e, ..);
+        S = swizzle(x, einops"(a b) (c d e) ... -> a d c b e ...";
                     a = 4, d = 4, c = 32)
         @test S isa F8_4x128Array
         @test typeof(S) === typeof(swizzle(x, :f8_4x128))
         @test S == x
 
         # a crossed mapping is a different layout, not the f8 swizzle
-        C = swizzle(x, ((:a, :b), (:c, :d, :e), ..) --> (:d, :a, :c, :b, :e, ..);
+        C = swizzle(x, einops"(a b) (c d e) ... -> d a c b e ...";
                     a = 4, d = 4, c = 32)
         @test !(C isa F8_4x128Array)
         @test C == x
 
         # same structure but different declared tile sizes is not f8 either
-        D = swizzle(x, ((:a, :b), (:c, :d, :e), ..) --> (:a, :d, :c, :b, :e, ..);
+        D = swizzle(x, einops"(a b) (c d e) ... -> a d c b e ...";
                     a = 8, d = 4, c = 16)
         @test !(D isa F8_4x128Array)
         @test D == x
@@ -120,7 +120,7 @@
 
         # generic patterns pad too
         g = rand(Float32, 5, 3)
-        G = swizzle(g, (:a, (:b, :c)) --> (:b, :a, :c); b = 2)
+        G = swizzle(g, einops"a (b c) -> b a c"; b = 2)
         @test size(G) == (5, 3) && Microscaling.padded_size(G) == (5, 4)
         @test G == g && copy(G) == g
     end
@@ -155,7 +155,7 @@
 
         # grouped storage side exercises the merge reshape
         g = rand(Float32, 6, 4)
-        gp = ((:a, :b), :c, ..) --> (:c, (:b, :a), ..)
+        gp = einops"(a b) c ... -> c (b a) ..."
         G = swizzle(g, gp; a = 2)
         Dg = SwizzledArray(similar(parent(G)), gp; a = 2)
         @test swizzle!(Dg, g) === Dg
@@ -189,8 +189,8 @@
                                            padded=true)
         @test_throws ArgumentError SwizzledArray(rand(Float32, 4, 4, 32, 2, 2),
                                                  :f8_4x128; blocksize=32)
-        @test_throws ArgumentError swizzle(rand(Float32, 4, 4), (:a, :b) --> (:a, :c))
-        @test_throws ArgumentError swizzle(rand(Float32, 4, 4), (:a, :b, ..) --> (:b, :a))
+        @test_throws ArgumentError swizzle(rand(Float32, 4, 4), einops"a b -> a c")
+        @test_throws ArgumentError swizzle(rand(Float32, 4, 4), einops"a b ... -> b a")
     end
 
     @testset "display and pattern recovery" begin
@@ -198,7 +198,7 @@
         S = swizzle(scales, :f8_4x128)
 
         @test Einops.ArrowPattern(S) ==
-              (((:k1, :k0), (:m1, :m2, :m0)) --> (:k1, :m2, :m1, :k0, :m0))
+              einops"(k1 k0) (m1 m2 m0) -> k1 m2 m1 k0 m0"
 
         str = summary(S)
         @test startswith(str, "8×256 F8_4x128Array{")   # alias-aware type display
@@ -207,7 +207,7 @@
 
         # non-alias patterns elide the Pattern parameters; nothing declared,
         # so no where clause
-        G = swizzle(rand(Float32, 6, 4), (:a, :b) --> (:b, :a))
+        G = swizzle(rand(Float32, 6, 4), einops"a b -> b a")
         @test occursin("SwizzledArray{Float32, 2, Pattern{…}, ", summary(G))
         @test occursin("\"a b -> b a\"", summary(G))
         @test !occursin("where", summary(G))
