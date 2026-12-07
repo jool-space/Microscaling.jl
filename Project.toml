@@ -1,6 +1,6 @@
 name = "Microscaling"
 uuid = "1a9757c6-0d28-4499-b7bb-62d38933090b"
-version = "0.1.8"
+version = "0.1.9"
 authors = ["AntonOresten <antonoresten@proton.me> and contributors"]
 
 [workspace]
@@ -26,7 +26,7 @@ cuTileExt = "cuTile"
 
 [compat]
 Adapt = "4.6.0"
-BitPacking = "0.2.5, 0.3, 0.4"
+BitPacking = "0.4"
 Einops = "0.2.1, 0.3"
 Microfloats = "0.2.5"
 Republic = "2.2"

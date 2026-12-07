@@ -161,10 +161,19 @@ function Base.copy(arr::BlockScaledArray{T,N}) where {T,N}
         k = k isa Colon ? size(arr, i) : k
         Split(1, (k, :))
     end
-    element_block = reshape(T.(elements(arr)), element_shape)
-    v = scale_singleton .* element_block
+    # The scales are converted once per block above, and the elements inside
+    # the broadcast, so the elements are read once, without a converted copy
+    element_block = reshape(blockable(elements(arr), block_size(arr, 1)), element_shape)
+    v = scale_singleton .* T.(element_block)
     return reshape(v, ntuple(Returns(Merge(2)), Val(N)))
 end
+
+# A NarrowArray reshapes into blocks while staying packed (and its broadcasts
+# read whole chunks) when a block along dimension 1 holds whole chunks; other
+# NarrowArrays are unpacked first
+blockable(element, k) = element
+blockable(element::NarrowArray{<:Any,<:Any,L}, k) where L =
+    k isa Colon || k % L == 0 ? element : copy(element)
 
 ### Broadcasting
 

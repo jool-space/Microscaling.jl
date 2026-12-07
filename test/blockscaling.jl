@@ -31,6 +31,14 @@
 
         @test A == dequantize(scales, data, (32, 1))
         @test copy(A) == dequantize(scales, data, (32, 1))
+        @test copy(A) isa Matrix{Float32}
+
+        # blocks along dimension 1 that hold whole chunks, or split them
+        for block in ((2, 4), (:, 2), (1, 1), (1, 8))
+            s = Float8_E8M0FNU.(2.0f0 .^ rand(-1:1, size(data) .÷ map(k -> k isa Colon ? 64 : k, block)))
+            B = BlockScaledArray{Float32}(s, elements, block)
+            @test copy(B) == dequantize(s, data, map(k -> k isa Colon ? 64 : k, block))
+        end
     end
 
     @testset "vector" begin
