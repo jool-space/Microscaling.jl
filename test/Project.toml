@@ -15,7 +15,12 @@ cuDNN = "02a925ec-e4fe-4b08-9a7e-0d78e3d38ccd"
 cuTile = "0dea8319-8c4a-4662-a73d-20234d115b9a"
 
 [compat]
+Adapt = "4.6.0"
 BFloat16s = "0.6.1"
 Einops = "0.2.2, 0.3"
 CUDACore = "6.3"
 NNlib = "0.9.38"
+Random = "1.11"
+Test = "1.11"
+cuBLAS = "6.3"
+cuDNN = "6.3"
