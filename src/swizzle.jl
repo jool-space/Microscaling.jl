@@ -1,7 +1,6 @@
 using Adapt
 using Einops
 using Einops: ArrowPattern
-using Pol: release!
 
 # ## Pattern plumbing
 #
@@ -9,8 +8,12 @@ using Pol: release!
 # right; groups are column-major, a shared trailing ellipsis passes batch
 # dims through. Resolution is cold value code; the hot paths are generated.
 
+# What a pattern side holds for `...`, read off a parsed pattern because Einops
+# 0.2 and 0.3 represent it with different types.
+const ELLIPSIS = last(first(einops"a ... -> a ..."))
+
 function sides(p::ArrowPattern{L,R}) where {L,R}
-    strip(side) = !isempty(side) && side[end] isa typeof(..) ?
+    strip(side) = !isempty(side) && side[end] === ELLIPSIS ?
                   (Base.front(side), true) : (side, false)
     (l, lrest), (r, rrest) = strip(L), strip(R)
     for e in (l..., r...)
@@ -152,7 +155,7 @@ construction names.
 """
 function Einops.ArrowPattern(s::SwizzledArray{T,N,Pattern{L,R,C}}) where {T,N,L,R,C}
     name(g) = g isa Int ? s.names[g] : map(f -> s.names[f], g)
-    return map(name, L) --> map(name, R)
+    return ArrowPattern{map(name, L),map(name, R)}()
 end
 
 """
@@ -161,7 +164,7 @@ end
     swizzle(x::AbstractArray, preset::Symbol)
 
 Rearrange dense `x` into the swizzled layout the Einops `pattern` describes
-(dense side --> storage side) and wrap it in a [`SwizzledArray`](@ref)
+(dense side -> storage side) and wrap it in a [`SwizzledArray`](@ref)
 presenting the original shape. A `preset` names an entry of
 `Microscaling.SWIZZLES`; `:f8_4x128` is the Blackwell block-scale-factor
 layout (NVIDIA's "128×4 tiled layout", cuDNN's `F8_128x4`, CUTLASS's Sm1xx):
@@ -214,7 +217,7 @@ end
 Write dense `x` into `dest`'s swizzled storage in place: one `permutedims!`
 between free reshapes (the storage-side factor order *is* the permutation)
 when unpadded — allocation-free, safe under CUDA graph capture — or via a
-transient zero-filled staging buffer, `Pol.release!`d after, when padded.
+transient zero-filled staging buffer when padded.
 """
 function swizzle!(s::SwizzledArray{T,N}, x::AbstractArray) where {T,N}
     size(x) == size(s) || throw(DimensionMismatch(
@@ -229,7 +232,6 @@ function swizzle!(s::SwizzledArray{T,N}, x::AbstractArray) where {T,N}
         fill!(xp, zero(T))   # host-side conversion; Microfloat convert can't GPU-compile
         copyto!(view(xp, axes(x)...), x)
         swizzle_permute!(s, xp)
-        release!(xp)
     end
     return s
 end
@@ -248,8 +250,7 @@ end
 end
 
 const SWIZZLES = (;
-    f8_4x128 = (; pattern = ((:k1, :k0), (:m1, :m2, :m0), ..) -->
-                            (:k1, :m2, :m1, :k0, :m0, ..),
+    f8_4x128 = (; pattern = einops"(k1 k0) (m1 m2 m0) ... -> k1 m2 m1 k0 m0 ...",
                   context = (; k1 = 4, m2 = 4, m1 = 32)),
 )
 
@@ -262,10 +263,11 @@ swizzle(x::AbstractArray, name::Symbol; kws...) =
 SwizzledArray(x::AbstractArray, name::Symbol; kws...) =
     (p = preset(name); SwizzledArray(x, p.pattern; kws..., p.context...))
 
-# sides may be passed separately, sparing callers Einops' `-->`
-swizzle(x::AbstractArray, left, right; kws...) = swizzle(x, left --> right; kws...)
+# sides may be passed separately, as the tuples an `ArrowPattern` holds
+swizzle(x::AbstractArray, left, right; kws...) =
+    swizzle(x, ArrowPattern{left,right}(); kws...)
 SwizzledArray(x::AbstractArray, left, right; kws...) =
-    SwizzledArray(x, left --> right; kws...)
+    SwizzledArray(x, ArrowPattern{left,right}(); kws...)
 
 """
     F8_4x128Array{T,N,X}
@@ -323,7 +325,8 @@ end
     name(i) = Symbol(:x, i)
     lift(side) = map(g -> g isa Int ? name(g) : map(name, g), side)
     Lp, Rp = lift(L), lift(R)
-    p = N > length(L) ? (Rp..., ..) --> (Lp..., ..) : Rp --> Lp
+    p = N > length(L) ? ArrowPattern{(Rp..., ELLIPSIS),(Lp..., ELLIPSIS)}() :
+                        ArrowPattern{Rp,Lp}()
     keys = ntuple(name, sum(g -> g isa Int ? 1 : length(g), L))
     return quote
         y = rearrange(parent(s), $p; NamedTuple{$keys}(s.sizes)...)
