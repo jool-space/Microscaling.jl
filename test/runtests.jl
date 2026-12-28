@@ -10,6 +10,7 @@ using Random
 
 using BitPacking
 import Adapt
+using Static: static
 
 @assert !isnothing(Base.get_extension(BitPacking, :cuTileExt))
 

@@ -75,6 +75,13 @@
         @test @inferred(block_size(Awide)) == (:, 1)
         @test @inferred(A32[33, 2]) == Float32(elements[33, 2]) * Float32(scales(A32)[2, 2])
 
+        # any number equal to the block size will do, and is kept as given
+        Astatic = @inferred BlockScaledArray{Float32}(scales(A32), elements, (static(32), static(1)))
+        @test block_size(Astatic) === (static(32), static(1))
+        @test Astatic == A32
+        @test copy(Astatic) == copy(A32)
+        @test_throws DimensionMismatch BlockScaledArray{Float32}(scales(A32), elements, (static(16), static(1)))
+
         # packed elements that are kept packed, unpacked first, or in one block
         narrow = NarrowArray{Float4_E2M1FN}(Float4_E2M1FN.(randn(Float32, 64, 8)))
         for (s, block) in ((scale(4, 8), (16, 1)), (scale(64, 1), (1, 8)), (scale(1, 8), (:, 1)))
@@ -111,7 +118,7 @@
         @test_throws DimensionMismatch BlockScaledArray{Float32}(rand(Float32, 2, 8), elements, (:, 1))
         @test_throws DimensionMismatch BlockScaledArray{Float32}(rand(Float32, 2, 4), elements, (32, 1))
         A = BlockScaledArray{Float32}(rand(Float32, 2, 8), elements)
-        @test_throws DimensionMismatch typeof(A)((32, 1), rand(Float32, 1, 8), elements)
+        @test_throws DimensionMismatch typeof(A)(rand(Float32, 1, 8), elements, (32, 1))
         @test_throws BoundsError A[65, 1]
     end
 
