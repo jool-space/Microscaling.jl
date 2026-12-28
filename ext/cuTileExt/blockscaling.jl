@@ -9,10 +9,13 @@ struct BlockScaledTileArray{T,N,K,S,E} <: ct.AbstractTileArray{T,N}
     element::E
 end
 
+# Tile shapes are constants of the kernel, so the block size becomes part of the
+# type here, once per launch.
 function Adapt.adapt_structure(
-    to::ct.KernelAdaptor, arr::BlockScaledArray{T,N,K}
-) where {T,N,K}
+    to::ct.KernelAdaptor, arr::BlockScaledArray{T,N}
+) where {T,N}
     any(s -> s isa Colon, block_size(arr)) && throw(ArgumentError("Colon block size is not supported."))
+    K = Tuple{map(Int, block_size(arr))...}
     scale = Adapt.adapt(to, scales(arr))
     element = Adapt.adapt(to, elements(arr))
     return BlockScaledTileArray{T,N,K,typeof(scale),typeof(element)}(scale, element)
