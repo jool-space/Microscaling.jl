@@ -10,7 +10,7 @@ using cuDNN:
     cuDNN, Graph, Tensor,
     CUDNN_TENSOR_REORDERING_F8_128x4
 
-blockstr(t::Tuple) = "(" * join((b isa Colon ? ":" : b for b in t), ",") * ")"
+blockstr(t::Tuple) = "(" * join(t, ",") * ")"
 
 # cuDNN's graph API only has the Blackwell MX recipes — MXFP8/MXFP4
 # (32-element blocks, UE8M0 scales) and NVFP4 (16-element blocks, UE4M3

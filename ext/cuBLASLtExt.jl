@@ -4,7 +4,7 @@ using Microscaling:
     F8_4x128Array,
     Float8_E4M3FN, Float8_E8M0FNU,
     BlockScaledArray,
-    block_size, scale_type, elements, scales
+    block_size, spans_dim, scale_type, elements, scales
 
 import cuBLASLt
 
@@ -16,34 +16,60 @@ cuBLASLt.ltscale(A::BlockScaledArray) = scales(A)
 function cuBLASLt.scale_mode(A::BlockScaledArray{<:Any,N}) where {N}
     2 <= N <= 3 || throw(ArgumentError(
         "cuBLASLt matmul takes matrices or 3-dimensional batches; got $(N)D"))
-    mode = _scale_mode(block_size(A), scale_type(A))
+    mode = _scale_mode(A, scale_type(A))
     check_scale_layout(scales(A), mode)
     return mode
 end
 
-blockstr(t::Tuple) = "(" * join((b isa Colon ? ":" : b for b in t), ",") * ")"
+blockstr(t::Tuple) = "(" * join(t, ",") * ")"
 
 # Both gemm operands store K in dimension 1 and the outer M/N in dimension 2,
 # so the (K, outer) block geometry plus the scale type picks the mode;
 # dimension 3, when present, is the batch. The per-matrix modes repeat their
-# scale layout each batch entry (batch block 1); a (:,:) scalar is tensorwide
-# when its block spans the batch too, per-entry when it blocks by 1.
-function _scale_mode(block::Tuple, ::Type{S}) where {S}
-    k, outer = block[1], block[2]
-    batch = length(block) == 3 ? block[3] : nothing
-    if k isa Colon && outer isa Colon
-        S === Float32 || throw(ArgumentError(
-            "scalar scales expect Float32, got $S"))
-        (batch === nothing || batch isa Colon) && return :scalar_f32
-        batch == 1 && return :per_batch_scalar_f32
+# scale layout each batch entry (batch block 1).
+function _scale_mode(A::BlockScaledArray, ::Type{Float8_E8M0FNU})
+    matrix_blocks(A) == (32, 1) || throw(ArgumentError(
+        "UE8M0 scales expect (32,1) blocks, got $(blockstr(block_size(A)))"))
+    return :vec32_ue8m0
+end
+
+function _scale_mode(A::BlockScaledArray, ::Type{Float8_E4M3FN})
+    matrix_blocks(A) == (16, 1) || throw(ArgumentError(
+        "UE4M3 scales expect (16,1) blocks, got $(blockstr(block_size(A)))"))
+    return :vec16_ue4m3
+end
+
+# Where one array fits several modes, the values are the same in each. One
+# scale for a whole matrix is a scalar, the mode most devices support. One for
+# each outer element is a block of 128 if K is 128: the other operand has the
+# same K, so it reads the same way, and it may be blocked 128×128, which goes
+# with 128-element blocks.
+function _scale_mode(A::BlockScaledArray, ::Type{Float32})
+    if spans_dim(A, 1) && spans_dim(A, 2)
+        spans_dim(A, 3) && return :scalar_f32
+        block_size(A, 3) == 1 && return :per_batch_scalar_f32
         throw(ArgumentError(
-            "scalar scales must span the whole batch (:) or block it by 1; " *
-            "got $(blockstr(block))"))
+            "scalar scales must span the whole batch or repeat per batch entry; " *
+            "got $(blockstr(block_size(A))) blocks"))
     end
-    batch === nothing || batch == 1 || throw(ArgumentError(
+    blocks = matrix_blocks(A)
+    blocks == (128, 1) && return :vec128_f32
+    blocks == (128, 128) && return :blk128x128_f32
+    spans_dim(A, 1) && blocks[2] == 1 && return :outer_vec_f32
+    throw(ArgumentError(
+        "Float32 scales expect (128,1) or (128,128) blocks, one scale per outer " *
+        "element, or one per matrix; got $(blockstr(block_size(A))) blocks"))
+end
+
+_scale_mode(A::BlockScaledArray, ::Type{S}) where {S} = throw(ArgumentError(
+    "no cuBLASLt scale mode for $S scales with $(blockstr(block_size(A))) blocks"))
+
+function matrix_blocks(A::BlockScaledArray)
+    k, outer, batch... = block_size(A)
+    all(==(1), batch) || throw(ArgumentError(
         "batched block scales must repeat per batch entry (batch block 1); " *
-        "got $(blockstr(block))"))
-    return _matrix_scale_mode(k, outer, S)
+        "got $(blockstr(block_size(A)))"))
+    return (k, outer)
 end
 
 # cuBLASLt only ever sees a raw scale pointer, so it cannot verify layouts
@@ -80,33 +106,5 @@ function check_scale_layout(x, mode::Symbol)
     end
     return nothing
 end
-
-function _matrix_scale_mode(k, m, ::Type{Float8_E8M0FNU})
-    k == 32 && m == 1 || throw(ArgumentError(
-        "UE8M0 scales expect (32,1) blocks, got $(blockstr((k, m)))"))
-    return :vec32_ue8m0
-end
-
-function _matrix_scale_mode(k, m, ::Type{Float8_E4M3FN})
-    k == 16 && m == 1 || throw(ArgumentError(
-        "UE4M3 scales expect (16,1) blocks, got $(blockstr((k, m)))"))
-    return :vec16_ue4m3
-end
-
-function _matrix_scale_mode(k, m, ::Type{Float32})
-    if k isa Colon
-        m == 1 || throw(ArgumentError(
-            "K-wide Float32 scales expect (:,1) blocks (one scale per outer " *
-            "element), got $(blockstr((k, m)))"))
-        return :outer_vec_f32
-    end
-    k == 128 || throw(ArgumentError("Float32 scales expect k=128 or k=:, got $k"))
-    m == 1 && return :vec128_f32
-    m == 128 && return :blk128x128_f32
-    throw(ArgumentError("Float32 scales expect m=1 or m=128, got $m"))
-end
-
-_matrix_scale_mode(k, m, ::Type{S}) where {S} = throw(ArgumentError(
-    "no cuBLASLt scale mode for $S scales with $(blockstr((k, m))) blocks"))
 
 end

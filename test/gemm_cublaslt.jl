@@ -445,9 +445,24 @@ end
 
     data(dims...) = CuArray(Element.(randn(dims...)))
 
-    # one Float32 scale per outer element (channelwise/rowwise)
-    W = BlockScaledArray{Float32}(CuArray(rand(Float32, 1, M)), data(K, M), (:, 1))
-    @test cuBLASLt.scale_mode(W) == :outer_vec_f32
+    # one Float32 scale per outer element (channelwise/rowwise), which is also
+    # a block of 128 elements if K is 128
+    for block in (nothing, (:, 1))
+        W = BlockScaledArray{Float32}(CuArray(rand(Float32, 1, M)), data(2K, M), block)
+        @test cuBLASLt.scale_mode(W) == :outer_vec_f32
+        W128 = BlockScaledArray{Float32}(CuArray(rand(Float32, 1, M)), data(K, M), block)
+        @test cuBLASLt.scale_mode(W128) == :vec128_f32
+    end
+
+    # one Float32 scale for the whole matrix, whatever its size
+    for dims in ((2K, M), (K, M), (K, K), (K, 1))
+        Ws = BlockScaledArray{Float32}(CuArray(rand(Float32, 1, 1)), data(dims...))
+        @test cuBLASLt.scale_mode(Ws) == :scalar_f32
+    end
+
+    # a block-scaled matrix with a single block, or a single column
+    W1 = BlockScaledArray{Float32}(f8_4x128(CuArray(Scale.(rand(1, 1)))), data(32, 1))
+    @test cuBLASLt.scale_mode(W1) == :vec32_ue8m0
 
     # one Float32 scalar per batch entry
     Wb = BlockScaledArray{Float32}(CuArray(rand(Float32, 1, 1, batch)),

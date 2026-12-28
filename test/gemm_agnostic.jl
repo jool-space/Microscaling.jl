@@ -61,3 +61,27 @@ Random.seed!(1)
 
     @test isapprox(Array(Z), Z_ref; rtol = 1e-5, atol = 1e-5)
 end
+
+function load_tile(A, Z, TK::Int, TN::Int)
+    i, j = ct.bid(1), ct.bid(2)
+    ct.store(Z, (i, j), convert(ct.Tile{Float32}, ct.load(A, (i, j), (TK, TN))))
+    return
+end
+
+@testset "tiles hold whole blocks" begin
+    Random.seed!(0)
+    K, N = 64, 16
+    elements = Float8_E4M3FN.(randn(Float32, K, N))
+    Z = CUDACore.zeros(Float32, K, N)
+    load!(Z, A, TK) = CUDACore.@sync @cuda backend=ct blocks=(K ÷ TK, 1) load_tile(
+        A, Z, ct.Constant(TK), ct.Constant(N))
+
+    # blocks of 32, and one block that spans the dimension
+    for K_s in (2, 1)
+        scales = Float8_E8M0FNU.(2.0f0 .^ rand(-1:1, K_s, N))
+        A = BlockScaledArray{Float32}(CuArray(scales), CuArray(elements))
+        load!(Z, A, K)
+        @test Array(Z) == dequantize(scales, elements, (K ÷ K_s, 1))
+        @test_throws "whole blocks" load!(Z, A, K ÷ K_s ÷ 2)
+    end
+end

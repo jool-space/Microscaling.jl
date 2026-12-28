@@ -9,10 +9,12 @@ struct BlockScaledTileArray{T,N,K,S,E} <: ct.AbstractTileArray{T,N}
     element::E
 end
 
+# Tile shapes are constants of the kernel, so the block size becomes part of the
+# type here, once per launch.
 function Adapt.adapt_structure(
-    to::ct.KernelAdaptor, arr::BlockScaledArray{T,N,K}
-) where {T,N,K}
-    any(s -> s isa Colon, block_size(arr)) && throw(ArgumentError("Colon block size is not supported."))
+    to::ct.KernelAdaptor, arr::BlockScaledArray{T,N}
+) where {T,N}
+    K = Tuple{block_size(arr)...}
     scale = Adapt.adapt(to, scales(arr))
     element = Adapt.adapt(to, elements(arr))
     return BlockScaledTileArray{T,N,K,typeof(scale),typeof(element)}(scale, element)
@@ -57,6 +59,10 @@ function ct.load(
     index, shape;
     scale_args=(;), element_args=(;), kws...
 )
+    # a tile smaller than a block would get an empty scale tile, which cuTile
+    # doesn't refuse but hangs on
+    all(ntuple(i -> shape[i] % block_size(arr, i) == 0, Val(ndims(arr)))) ||
+        throw(ArgumentError("a tile must hold whole blocks"))
     scale_shape = ntuple(Val(ndims(arr))) do i
         k = block_size(arr, i)
         isone(k) ? shape[i] : shape[i] ÷ k
