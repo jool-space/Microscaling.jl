@@ -56,36 +56,40 @@
         scales = Float8_E8M0FNU.(2.0f0 .^ rand(-1:1, 1, 4))
         A = BlockScaledArray{Float32}(scales, elements, (:, 1))
 
-        @test block_size(A) == (:, 1)
+        @test block_size(A) == (16, 1)
+        @test spans_dim(A, 1) && !spans_dim(A, 2)
         @test A == dequantize(scales, elements, (16, 1))
         @test copy(A) == dequantize(scales, elements, (16, 1))
     end
 
-    @testset "block sizes are values" begin
+    @testset "blocks follow from the sizes" begin
         elements = Float8_E4M3FN.(randn(Float32, 64, 8))
         scale(dims...) = Float8_E8M0FNU.(2.0f0 .^ rand(-1:1, dims...))
         A16 = @inferred BlockScaledArray{Float32}(scale(4, 8), elements)
         A32 = @inferred BlockScaledArray{Float32}(scale(2, 8), elements, (32, 1))
         Awide = @inferred BlockScaledArray{Float32}(scale(1, 8), elements, (:, 1))
 
-        @test block_size(A16) == (16, 1)
-        @test typeof(A16) == typeof(A32)
-        # `:` is still told apart by type
-        @test typeof(Awide) != typeof(A32)
-        @test @inferred(block_size(Awide)) == (:, 1)
+        @test typeof(A16) == typeof(A32) == typeof(Awide)
+        @test @inferred(block_size(A16)) == (16, 1)
+        @test block_size(A32) == (32, 1)
+        @test block_size(Awide) == (64, 1)
+        @test [@inferred(spans_dim(A, 1)) for A in (A16, A32, Awide)] == [false, false, true]
         @test @inferred(A32[33, 2]) == Float32(elements[33, 2]) * Float32(scales(A32)[2, 2])
+        # the row count of a transposed vector is part of its type
+        @test BlockScaledArray{Float32}(transpose(vec(scales(Awide))), elements) == Awide
 
-        # any number equal to the block size will do, and is kept as given
-        Astatic = @inferred BlockScaledArray{Float32}(scales(A32), elements, (static(32), static(1)))
-        @test block_size(Astatic) === (static(32), static(1))
-        @test Astatic == A32
-        @test copy(Astatic) == copy(A32)
-        @test_throws DimensionMismatch BlockScaledArray{Float32}(scales(A32), elements, (static(16), static(1)))
+        # one block can both have the block size of a format and span the dimension
+        A1 = BlockScaledArray{Float32}(scale(1, 8), elements[1:16, :])
+        @test block_size(A1, 1) == 16 && spans_dim(A1, 1)
+
+        # no elements, and so no scales, along a dimension
+        Aempty = BlockScaledArray{Float32}(scale(4, 0), elements[:, 1:0], (16, 1))
+        @test block_size(Aempty) == (16, 1)
 
         # packed elements that are kept packed, unpacked first, or in one block
         narrow = NarrowArray{Float4_E2M1FN}(Float4_E2M1FN.(randn(Float32, 64, 8)))
-        for (s, block) in ((scale(4, 8), (16, 1)), (scale(64, 1), (1, 8)), (scale(1, 8), (:, 1)))
-            @test @inferred(copy(BlockScaledArray{Float32}(s, narrow, block))) isa Matrix{Float32}
+        for dims in ((4, 8), (64, 1), (1, 8))
+            @test @inferred(copy(BlockScaledArray{Float32}(scale(dims...), narrow))) isa Matrix{Float32}
         end
     end
 
@@ -93,13 +97,21 @@
         elements = Float4_E2M1FN.(randn(Float32, 64, 8))
         block_scales = Float8_E4M3FN.(rand(Float32, 4, 8) .+ 0.5f0)
         column_scales = rand(Float32, 1, 8)
-        inner = BlockScaledArray{Float32}(block_scales, elements)
+        A = BlockScaledArray{Float32}(column_scales, BlockScaledArray{Float32}(block_scales, elements))
         reference = dequantize(block_scales, elements, (16, 1)) .* column_scales
-        for block in ((:, 1), (64, 1))
-            A = BlockScaledArray{Float32}(column_scales, inner, block)
-            @test A ≈ reference
-            @test copy(A) ≈ reference
-        end
+        @test A ≈ reference
+        @test copy(A) ≈ reference
+        @test spans_dim(A, 1) && !spans_dim(Microscaling.elements(A), 1)
+    end
+
+    @testset "resized vectors" begin
+        # a vector can grow after construction; indexing must not leave the scales
+        elements, scales = rand(Float32, 64), rand(Float32, 2)
+        v = BlockScaledArray{Float32}(scales, elements)
+        append!(elements, rand(Float32, 64))
+        @test v[128] == elements[128] * scales[2]
+        empty!(scales)
+        @test_throws BoundsError v[1]
     end
 
     @testset "element type promotion" begin
@@ -117,9 +129,13 @@
         @test_throws DimensionMismatch BlockScaledArray{Float32}(rand(Float32, 2, 8), elements, (16, 1))
         @test_throws DimensionMismatch BlockScaledArray{Float32}(rand(Float32, 2, 8), elements, (:, 1))
         @test_throws DimensionMismatch BlockScaledArray{Float32}(rand(Float32, 2, 4), elements, (32, 1))
+        # sizes that don't divide, with or without a block size, and past the
+        # outer constructor
+        @test_throws DimensionMismatch BlockScaledArray{Float32}(rand(Float32, 3, 8), elements)
         A = BlockScaledArray{Float32}(rand(Float32, 2, 8), elements)
-        @test_throws DimensionMismatch typeof(A)(rand(Float32, 1, 8), elements, (32, 1))
+        @test_throws DimensionMismatch typeof(A)(rand(Float32, 3, 8), elements)
         @test_throws BoundsError A[65, 1]
+        @test_throws BoundsError A[1, 9]
     end
 
     @testset "adapt" begin

@@ -16,7 +16,7 @@ using Republic
 include("blockscaling.jl")
 export BlockScaledArray, BlockScaledVector, BlockScaledMatrix
 public elements, scales
-public block_size, scale_type, element_type
+public block_size, spans_dim, scale_type, element_type
 
 include("swizzle.jl")
 export SwizzledArray, swizzle, swizzle!

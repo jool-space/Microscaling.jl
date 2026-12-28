@@ -23,6 +23,7 @@ BlockScaledMatrix
 scales
 elements
 block_size
+spans_dim
 scale_type
 element_type
 ```

@@ -1,5 +1,5 @@
 using Microscaling
-using Microscaling: elements, scales, block_size, scale_type, element_type
+using Microscaling: elements, scales, block_size, spans_dim, scale_type, element_type
 using Einops
 using Test
 
@@ -10,7 +10,6 @@ using Random
 
 using BitPacking
 import Adapt
-using Static: static
 
 @assert !isnothing(Base.get_extension(BitPacking, :cuTileExt))
 
